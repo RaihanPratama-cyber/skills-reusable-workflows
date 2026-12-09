@@ -4,49 +4,69 @@ on:
   workflow_call:
     inputs:
       node-version:
-        description: "Node.js version to use"
+        description: Node.js version to use
         required: false
         type: string
-        default: "22"
-      run-build:
-        description: "Run the production build after tests"
+        default: '20'
+      run-e2e:
+        description: Whether to run Playwright tests
         required: false
         type: boolean
         default: true
     outputs:
-      test-result:
-        description: "Result of the test job"
-        value: ${{ jobs.quality.outputs.test-result }}
-
-permissions:
-  contents: read
+      quality-result:
+        description: Overall quality result
+        value: ${{ jobs.summary.outputs.quality-result }}
 
 jobs:
-  quality:
-    name: Node quality checks
+  lint:
     runs-on: ubuntu-latest
-    outputs:
-      test-result: ${{ steps.test.outcome }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: ${{ inputs.node-version }}
           cache: npm
+      - run: npm ci
+      - run: npm run lint
 
-      - name: Install dependencies
-        run: npm ci
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
 
-      - name: Lint
-        run: npm run lint
+  e2e:
+    if: ${{ inputs.run-e2e }}
+    needs: [lint, tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
 
-      - name: Unit tests
-        id: test
-        run: npm test
-
-      - name: Build
-        if: ${{ inputs.run-build }}
-        run: npm run build
+  summary:
+    needs: [lint, tests, e2e]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    outputs:
+      quality-result: ${{ steps.result.outputs.quality-result }}
+    steps:
+      - id: result
+        run: |
+          if [ "${{ needs.lint.result }}" = "success" ] && [ "${{ needs.tests.result }}" = "success" ] && { [ "${{ needs.e2e.result }}" = "success" ] || [ "${{ needs.e2e.result }}" = "skipped" ]; }; then
+            echo "quality-result=passed" >> "$GITHUB_OUTPUT"
+          else
+            echo "quality-result=failed" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
