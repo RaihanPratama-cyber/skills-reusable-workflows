@@ -1,0 +1,52 @@
+name: Reusable Node Quality
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: "Node.js version to use"
+        required: false
+        type: string
+        default: "22"
+      run-build:
+        description: "Run the production build after tests"
+        required: false
+        type: boolean
+        default: true
+    outputs:
+      test-result:
+        description: "Result of the test job"
+        value: ${{ jobs.quality.outputs.test-result }}
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Node quality checks
+    runs-on: ubuntu-latest
+    outputs:
+      test-result: ${{ steps.test.outcome }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        id: test
+        run: npm test
+
+      - name: Build
+        if: ${{ inputs.run-build }}
+        run: npm run build
