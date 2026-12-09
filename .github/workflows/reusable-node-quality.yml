@@ -1,4 +1,5 @@
 name: Reusable Node Quality
+run-name: Quality checks for ${{ github.ref_name }}
 
 on:
   workflow_call:
@@ -7,7 +8,7 @@ on:
         description: Node.js version to use
         required: false
         type: string
-        default: '20'
+        default: '22'
       run-e2e:
         description: Whether to run Playwright tests
         required: false
@@ -20,49 +21,67 @@ on:
 
 jobs:
   lint:
+    name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - name: Check out repository
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
         with:
           node-version: ${{ inputs.node-version }}
           cache: npm
-      - run: npm ci
-      - run: npm run lint
+      - name: Install dependencies
+        run: npm ci
+      - name: Run ESLint
+        run: npm run lint
 
   tests:
+    name: Unit tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - name: Check out repository
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
         with:
           node-version: ${{ inputs.node-version }}
           cache: npm
-      - run: npm ci
-      - run: npm test
+      - name: Install dependencies
+        run: npm ci
+      - name: Run tests with coverage
+        run: npm run test:coverage
 
   e2e:
+    name: Playwright tests
     if: ${{ inputs.run-e2e }}
     needs: [lint, tests]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - name: Check out repository
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
         with:
           node-version: ${{ inputs.node-version }}
           cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+      - name: Run Playwright tests
+        run: npm run test:e2e
 
   summary:
+    name: Quality summary
     needs: [lint, tests, e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     outputs:
       quality-result: ${{ steps.result.outputs.quality-result }}
     steps:
-      - id: result
+      - name: Set quality result
+        id: result
         run: |
           if [ "${{ needs.lint.result }}" = "success" ] && [ "${{ needs.tests.result }}" = "success" ] && { [ "${{ needs.e2e.result }}" = "success" ] || [ "${{ needs.e2e.result }}" = "skipped" ]; }; then
             echo "quality-result=passed" >> "$GITHUB_OUTPUT"
